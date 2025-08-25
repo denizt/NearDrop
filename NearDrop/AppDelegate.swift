@@ -13,6 +13,7 @@ import UserNotifications
 class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate, MainAppDelegate {
     private var statusItem: NSStatusItem?
     private var activeIncomingTransfers: [String: TransferInfo]=[:]
+    private var alwaysAcceptedDevices: [String]=[]
 
     func applicationDidFinishLaunching(_ aNotification: Notification) {
         let menu=NSMenu()
@@ -36,6 +37,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         nc.delegate=self
         let incomingTransfersCategory=UNNotificationCategory(identifier: "INCOMING_TRANSFERS", actions: [
             UNNotificationAction(identifier: "ACCEPT", title: NSLocalizedString("Accept", comment: ""), options: UNNotificationActionOptions.authenticationRequired),
+            UNNotificationAction(identifier: "ALWAYS_ACCEPT", title: NSLocalizedString("Alwas accept from this device", comment: ""), options: UNNotificationActionOptions.authenticationRequired),
             UNNotificationAction(identifier: "DECLINE", title: NSLocalizedString("Decline", comment: ""))
         ], intentIdentifiers: [])
         let errorsCategory=UNNotificationCategory(identifier: "ERRORS", actions: [], intentIdentifiers: [])
@@ -74,14 +76,24 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
         let transferID=response.notification.request.content.userInfo["transferID"]! as! String
-        NearbyConnectionManager.shared.submitUserConsent(transferID: transferID, accept: response.actionIdentifier=="ACCEPT")
-        if response.actionIdentifier != "ACCEPT" {
+        let isAccepted=response.actionIdentifier=="ACCEPT" || response.actionIdentifier=="ALWAYS_ACCEPT"
+        if response.actionIdentifier=="ALWAYS_ACCEPT" {
+            // this is not safe or clean, but convenient
+            alwaysAcceptedDevices.append("\(activeIncomingTransfers[transferID]!.device.name):\(activeIncomingTransfers[transferID]!.device.type)")
+        }
+        NearbyConnectionManager.shared.submitUserConsent(transferID: transferID, accept: isAccepted)
+        if !isAccepted {
             activeIncomingTransfers.removeValue(forKey: transferID)
         }
         completionHandler()
     }
 
     func obtainUserConsent(for transfer: TransferMetadata, from device: RemoteDeviceInfo) {
+        if alwaysAcceptedDevices.contains("\(device.name):\(device.type)") {
+            activeIncomingTransfers[transfer.id]=TransferInfo(device: device, transfer: transfer)
+            NearbyConnectionManager.shared.submitUserConsent(transferID: transfer.id, accept: true)
+            return
+        }
         let fileStr: String
         if let textTitle=transfer.textDescription {
             fileStr=textTitle

@@ -107,6 +107,9 @@
         }
       }
     },
+    "Always accept from this device" : {
+
+    },
     "Decline" : {
       "localizations" : {
         "ar" : {
